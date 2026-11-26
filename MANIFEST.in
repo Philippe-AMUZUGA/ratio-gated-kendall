@@ -1,0 +1,3 @@
+include LICENSE CITATION.cff README.md
+include examples/example.py examples/make_synthetic_example.py examples/example_welded_joints.csv
+include simple/ratio_gated_kendall.py
