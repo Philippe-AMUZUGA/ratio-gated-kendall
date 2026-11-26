@@ -463,10 +463,10 @@ def test_cli_help_lists_commands():
         assert command in result.stdout
 
 
-# Values of the article (112 tests). The supplementary table is not distributed with
+# Values of the article (111 tests). The supplementary table is not distributed with
 # the package: set RGK_SUPPLEMENT to its path (relative paths are read from the
 # repository root); the test is skipped when the file is absent.
-SUPPLEMENT = Path(os.environ.get("RGK_SUPPLEMENT", "Supplementary_112_tests.csv"))
+SUPPLEMENT = Path(os.environ.get("RGK_SUPPLEMENT", "Supplementary_111_tests.csv"))
 if not SUPPLEMENT.is_absolute():
     SUPPLEMENT = ROOT / SUPPLEMENT
 
@@ -476,11 +476,12 @@ def test_article_values():
     frame = pd.read_csv(SUPPLEMENT)
     y, p = frame["log10N_measured"], frame["log10N_M0_matched_R"]
     table = ordering_reliability(y, p, [1, 1.1, 1.25, 1.5, 2, 3])
-    assert table.pairs.tolist() == [6140, 5776, 5277, 4644, 3646, 2511]
-    assert table.reliability.round(3).tolist() == [0.828, 0.845, 0.871, 0.898, 0.942, 0.976]
-    expected = {0.80: (1.0, 6140, (1.000, 1.137)), 0.90: (1.5225, 4570, (1.057, 2.014)),
-                0.95: (2.1511, 3425, (1.554, 27.138)), 0.99: (40.4411, 75, (2.453, 40.441)),
-                1.00: (40.4411, 75, (3.011, 40.441))}
+    assert len(frame) == 111
+    assert table.pairs.tolist() == [6032, 5679, 5195, 4574, 3599, 2483]
+    assert table.reliability.round(3).tolist() == [0.829, 0.846, 0.871, 0.898, 0.942, 0.976]
+    expected = {0.80: (1.0, 6032, (1.000, 1.136)), 0.90: (1.5225, 4500, (1.045, 2.018)),
+                0.95: (2.1511, 3380, (1.548, 27.138)), 0.99: (40.4411, 74, (2.474, 40.441)),
+                1.00: (40.4411, 74, (3.011, 40.441))}
     for target, (ratio, pairs, interval) in expected.items():
         result = ratio_for_reliability(y, p, target, 50, groups=frame["source"],
                                        n_boot=2000, seed=20261126)
@@ -488,7 +489,7 @@ def test_article_values():
         assert (round(result.low, 3), round(result.high, 3)) == interval
     assert ratio_for_reliability(y, p, 1.0, 50).reliability == 1
     result = ratio_for_reliability(y, p, 0.99, 100)
-    assert (round(result.ratio, 2), result.pairs) == (27.66, 116)
+    assert (round(result.ratio, 2), result.pairs) == (27.66, 115)
     assert ratio_for_reliability(y, p, 1.0, 100).ratio is None
     boot = ordering_reliability(y, p, 2, groups=frame["source"], n_boot=2000, seed=20261126)
     assert (round(boot.low.iloc[0], 3), round(boot.high.iloc[0], 3)) == (0.900, 0.979)
