@@ -142,3 +142,96 @@ def g_star(y_true, y_pred, tau_target, min_pairs=1, scale="log10") -> Optional[f
             if suffix_ok:
                 answer = float(levels[i])
     return answer
+
+
+def _ratio_threshold(ratio):
+    ratio = float(ratio)
+    if not math.isfinite(ratio) or ratio < 1:
+        raise ValueError("ratios must be finite and >= 1")
+    cutoff = math.log10(ratio)
+    return ratio, cutoff - min(_TOL, 1e-6 * cutoff)
+
+
+def _pred_profile(a, b):
+    # Roles swapped: gaps are predicted gaps (prediction ties excluded) and
+    # the sign is the measured ordering sign (0 for measured ties).
+    return _profile(b, a)
+
+
+def _reliability_counts(h, counts, thresholds):
+    indices = np.searchsorted(h, thresholds, side="left")
+    return counts[0][indices], counts[1][indices]
+
+
+def ordering_reliability(y_true, y_pred, ratios, scale="log10"):
+    """Return the ordering reliability R(r) for each predicted life ratio r.
+
+    Work in log10 lives (convert both inputs when scale='life'). For a ratio
+    r >= 1, a pair enters when its measured lives differ, its predictions
+    differ, and its predicted log10 gap is at least c - min(1e-12, 1e-6 c),
+    with c = log10(r). R(r) = C/(C+D), the share of these pairs whose
+    measured order matches the predicted order (NaN when no pair enters).
+    Return one dictionary per ratio with keys ratio, pairs (C+D),
+    concordant, discordant and reliability, in the order supplied.
+    """
+    a, b = _inputs(y_true, y_pred, scale)
+    ratios = np.atleast_1d(np.asarray(ratios, dtype=float))
+    if ratios.ndim != 1:
+        raise ValueError("ratios must be a scalar or a one-dimensional sequence")
+    checked = [_ratio_threshold(r) for r in ratios]
+    h, counts = _pred_profile(a, b)
+    C, D = _reliability_counts(h, counts, np.array([t for _, t in checked]))
+    rows = []
+    for (ratio, _), c, d in zip(checked, C, D):
+        n = int(c + d)
+        rows.append(dict(ratio=ratio, pairs=n, concordant=int(c),
+                         discordant=int(d),
+                         reliability=int(c) / n if n else float("nan")))
+    return rows
+
+
+def _rstar(h, counts, target, min_pairs):
+    # Candidate levels: ratio 1 (every entering pair) and each distinct
+    # predicted gap, with every pair at or above it (tied gaps together).
+    levels = np.r_[0.0, np.unique(h)]
+    thresholds = levels - np.minimum(_TOL, 1e-6 * levels)
+    C, D = _reliability_counts(h, counts, thresholds)
+    n = C + D
+    answer = None
+    suffix_ok = True
+    for i in range(len(levels) - 1, -1, -1):
+        if n[i] >= min_pairs:
+            share = C[i] / n[i]
+            suffix_ok = suffix_ok and share >= target
+            if suffix_ok:
+                answer = (float(10.0 ** levels[i]), int(n[i]), float(share))
+    return answer
+
+
+def _check_rstar_args(reliability, min_pairs):
+    target = float(reliability)
+    if not math.isfinite(target) or not 0 <= target <= 1:
+        raise ValueError("reliability must be finite and in [0, 1]")
+    if isinstance(min_pairs, bool) or not isinstance(min_pairs, numbers.Integral) or min_pairs < 1:
+        raise ValueError("min_pairs must be a positive integer")
+    return target, int(min_pairs)
+
+
+def ratio_for_reliability(y_true, y_pred, reliability, min_pairs=50,
+                          scale="log10") -> Optional[float]:
+    """Return r*(P), the inverse reading of the ordering reliability.
+
+    The candidate ratios are 1 and the distinct observed predicted ratios
+    10**|p_i - p_j| of the pairs entering R(r); each candidate counts every
+    pair at or above it, tied ratios included. Return the smallest
+    candidate r such that every candidate r' >= r whose R(r') rests on at
+    least min_pairs pairs has R(r') >= reliability, the candidate itself
+    being one of them. Return None when no candidate qualifies (for
+    example a target of 1 with a discordant pair at the largest eligible
+    ratio). This is the observed-ratio convention, as for g_star.
+    """
+    a, b = _inputs(y_true, y_pred, scale)
+    target, min_pairs = _check_rstar_args(reliability, min_pairs)
+    h, counts = _pred_profile(a, b)
+    found = _rstar(h, counts, target, min_pairs)
+    return None if found is None else found[0]
